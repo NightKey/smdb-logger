@@ -80,7 +80,7 @@ class Logger:
         :param enable_color: (True): Enables colorization of the console log (NO_COLOR environment variable will overwrite it to False if set)
         """
         self.log_file_name = log_file_name
-        self.validate_folder(log_folder)
+        self.__validate_folder__(log_folder)
         self.log_folder = log_folder
         self.allowed = LEVEL.get_hierarchy(level)
         self.storage_life_extender_mode = storage_life_extender_mode
@@ -88,8 +88,8 @@ class Logger:
         self.stored_logs = []
         self.max_logfile_size = max_logfile_size
         self.max_logfile_lifetime = max_logfile_lifetime
-        self.out = out if self.__is_valid_console(out) else None
-        self.err = err if self.__is_valid_console(err) else self.out
+        self.out = out if Logger.__is_valid_console__(out) else None
+        self.err = err if Logger.__is_valid_console__(err) else self.out
         self.use_caller_name = use_caller_name
         self.use_file_names = use_file_names
         self.use_log_name = use_log_name
@@ -114,19 +114,21 @@ class Logger:
                 pass
         self.log_to_console = log_to_console and (self.out is not None and self.err is not None)
 
-    def __get_date(self, timestamp: Optional[float] = None) -> datetime:
+    @staticmethod
+    def __get_date__(timestamp: Optional[float] = None) -> datetime:
         if timestamp is None:
             timestamp = time()
         return datetime.fromtimestamp(timestamp)
 
-    def __is_valid_console(self, console: Optional[TextIO]) -> bool:
+    @staticmethod
+    def __is_valid_console__(console: Optional[TextIO]) -> bool:
         return console is not None and hasattr(console, "closed") and not console.closed and hasattr(console, "mode") and console.mode in ['w', 'W', 'a', 'A']
 
-    def __check_logfile(self) -> None:
+    def __check_logfile__(self) -> None:
         if self.log_file_name is None: return
         if self.max_logfile_size != -1 and path.exists(path.join(self.log_folder, self.log_file_name)) and (path.getsize(path.join(self.log_folder, self.log_file_name)) / (1024 ^ 2)) > self.max_logfile_size:
             tmp = self.log_file_name.split(".")
-            tmp[0] += str(self.__get_date().strftime(r"%y.%m.%d-%I"))
+            tmp[0] += str(Logger.__get_date__().strftime(format=r"%y.%m.%d-%I"))
             new_name = ".".join(tmp)
             rename(path.join(self.log_folder, self.log_file_name),
                    path.join(self.log_folder, new_name))
@@ -134,17 +136,17 @@ class Logger:
                 pass
 
         if self.max_logfile_lifetime != -1:
-            names = self.__get_all_logfile_names()
+            names = self.__get_all_logfile_names__()
             for name in names:
-                if name != self.log_file_name and self.__get_date() - self.__get_date(path.getctime(name)) > timedelta(days=self.max_logfile_lifetime):
+                if name != self.log_file_name and Logger.__get_date__() - Logger.__get_date__(path.getctime(name)) > timedelta(days=self.max_logfile_lifetime):
                     remove(name)
 
-    def __get_all_logfile_names(self) -> List[str]:
+    def __get_all_logfile_names__(self) -> List[str]:
         if self.log_file_name is None: return []
         (dir_path, _, filenames) = walk(self.log_folder).__next__()
         return [path.join(dir_path, fname) for fname in filenames if self.log_file_name.split(".")[-1] in fname]
 
-    def __log_to_file(self, log_msg: str, flush: bool = False) -> None:
+    def __log_to_file__(self, log_msg: str, flush: bool = False) -> None:
         if self.log_file_name is None or not self.enable_file: return
         if self.storage_life_extender_mode:
             self.stored_logs.append(log_msg)
@@ -158,9 +160,9 @@ class Logger:
             with open(path.join(self.log_folder, self.log_file_name), "a", encoding="UTF-8") as f:
                 f.write("\n".join(self.stored_logs))
                 self.stored_logs = []
-        self.__check_logfile()
+        self.__check_logfile__()
 
-    def __get_caller_chain(self):
+    def __get_caller_chain__(self):
         frames = inspect.getouterframes(inspect.currentframe().f_back.f_back, 3)
         should_add_filename = True
         caller = ""
@@ -194,7 +196,8 @@ class Logger:
             chain.append(previous_filename)
         return "->".join(reversed(chain))
 
-    def __get_log_message(self, components: Dict[Any, str], level: LEVEL) -> str:
+    @staticmethod
+    def __get_log_message__(components: Dict[Any, str], level: LEVEL) -> str:
         string = ""
         if level != LEVEL.EXCEPTION:
             string += components[0]
@@ -204,57 +207,58 @@ class Logger:
         string += f": {components['data']}"
         return string.replace(' []', '').strip()
 
-    def __log(self, level: LEVEL, data: str, counter: Union[str, None], end: str, only_console: bool) -> None:
+    def __log__(self, level: LEVEL, data: str, counter: Union[str, None], end: str, only_console: bool) -> None:
         if level not in self.allowed and not self.level_only_valid_for_console: return
         if counter is None:
-            counter = str(self.__get_date().strftime(r"%Y.%m.%d-%H:%M:%S"))
+            counter = str(Logger.__get_date__().strftime(r"%Y.%m.%d-%H:%M:%S"))
         log_components = {0: "", 1: "", "counter": counter, 3: level.value, "data": data}
         if self.header_used and level != LEVEL.HEADER:
             log_components[0] = "\t"
         if not only_console and (self.level_only_valid_for_console or level in self.allowed):
-            self.__log_to_file(self.__get_log_message(log_components, level))
+            self.__log_to_file__(Logger.__get_log_message__(log_components, level))
         if self.log_to_console and level in self.allowed and self.out is not None:
             if self.use_caller_name:
-                caller = self.__get_caller_chain()
+                caller = self.__get_caller_chain__()
                 log_components[3] = caller
             if self.use_log_name:
                 name = '.'.join(self.log_file_name.split('.')[:-1])
                 log_components[1] = name
             if only_console:
                 log_components[3] = ""
-            msg = f"{COLOR.from_level(level).value if self.enable_color else ''}{self.__get_log_message(log_components, level)}{COLOR.END.value if self.enable_color else ''}{end}"
+            msg = f"{COLOR.from_level(level).value if self.enable_color else ''}{Logger.__get_log_message__(log_components, level)}{COLOR.END.value if self.enable_color else ''}{end}"
             if level == LEVEL.ERROR:
                 self.err.write(msg)
             else:
                 self.out.write(msg)
 
-    def __threaded_log(self, level: LEVEL, data: str, counter: str, end: str, only_console: bool) -> None:
-        self.__log(level, data, counter, end, only_console)
+    def __threaded_log__(self, level: LEVEL, data: str, counter: str, end: str, only_console: bool) -> None:
+        self.__log__(level, data, counter, end, only_console)
         self.log_thread_count -= 1
 
-    def __log_common(self, level: LEVEL, data: str, counter: Union[str, None], end: str, only_console: bool) -> None:
+    def __log_common__(self, level: LEVEL, data: str, counter: Union[str, None], end: str, only_console: bool) -> None:
         if self.log_disabled: return
         if self.log_async:
-            Thread(target=self.__threaded_log, args=[level, data, counter, end, only_console,], name=f"Async logging thread {self.log_thread_count}").start()
+            Thread(target=self.__threaded_log__, args=[level, data, counter, end, only_console, ], name=f"Async logging thread {self.log_thread_count}").start()
             self.log_thread_count += 1
         else:
-            self.__log(level, data, counter, end, only_console)
+            self.__log__(level, data, counter, end, only_console)
 
     def get_buffer(self) -> List[str]:
         return self.stored_logs if self.storage_life_extender_mode else []
 
     def flush_buffer(self):
         if self.storage_life_extender_mode:
-            self.__log_to_file("", True)
+            self.__log_to_file__("", True)
 
     def set_level(self, level: LEVEL) -> None:
         self.allowed = LEVEL.get_hierarchy(level)
 
     def set_folder(self, folder: str) -> None:
-        self.validate_folder(folder)
+        self.__validate_folder__(folder)
         self.log_folder = folder
 
-    def validate_folder(self, log_folder: str) -> None:
+    @staticmethod
+    def __validate_folder__(log_folder: str) -> None:
         if not path.exists(log_folder):
             if "/" not in log_folder or "\\" not in log_folder:
                 log_folder = path.join(path.curdir, log_folder)
@@ -295,7 +299,7 @@ class Logger:
         :param only_console: Flag if this should be saved to log-file or not (Default value is False)
         :return:
         """
-        self.__log_common(LEVEL.HEADER, f"{data:=^40}", counter, end, only_console)
+        self.__log_common__(LEVEL.HEADER, f"{data:=^40}", counter, end, only_console)
         self.header_used = True
 
     def heartbeat(self, data: str, counter: Union[str, None] = None, end: str = "\n") -> None:
@@ -306,7 +310,7 @@ class Logger:
         :param end: Value to be printed at last (Default is line-break)
         :return:
         """
-        self.__log_common(LEVEL.TRACE, data, counter, end, only_console=True)
+        self.__log_common__(LEVEL.TRACE, data, counter, end, only_console=True)
 
     def trace(self, data: str, counter: Union[str, None] = None, end: str = "\n", only_console: bool = False) -> None:
         """
@@ -317,7 +321,7 @@ class Logger:
         :param only_console: Flag if this should be saved to log-file or not (Default value is False)
         :return:
         """
-        self.__log_common(LEVEL.TRACE, data, counter, end, only_console)
+        self.__log_common__(LEVEL.TRACE, data, counter, end, only_console)
 
     def debug(self, data: str, counter: Union[str, None] = None, end: str = "\n", only_console: bool = False) -> None:
         """
@@ -328,7 +332,7 @@ class Logger:
         :param only_console: Flag if this should be saved to log-file or not (Default value is False)
         :return:
         """
-        self.__log_common(LEVEL.DEBUG, data, counter, end, only_console)
+        self.__log_common__(LEVEL.DEBUG, data, counter, end, only_console)
 
     def warning(self, data: str, counter: Union[str, None] = None, end: str = "\n", only_console: bool = False) -> None:
         """
@@ -339,7 +343,7 @@ class Logger:
         :param only_console: Flag if this should be saved to log-file or not (Default value is False)
         :return:
         """
-        self.__log_common(LEVEL.WARNING, data, counter, end, only_console)
+        self.__log_common__(LEVEL.WARNING, data, counter, end, only_console)
 
     def info(self, data: str, counter: Union[str, None] = None, end: str = "\n", only_console: bool = False) -> None:
         """
@@ -350,7 +354,7 @@ class Logger:
         :param only_console: Flag if this should be saved to log-file or not (Default value is False)
         :return:
         """
-        self.__log_common(LEVEL.INFO, data, counter, end, only_console)
+        self.__log_common__(LEVEL.INFO, data, counter, end, only_console)
 
     def error(self, data: str, exception: Union[BaseException, None] = None, counter: Union[str, None] = None, end: str = "\n", only_console: bool = False) -> None:
         """
@@ -362,8 +366,8 @@ class Logger:
         :param only_console: Flag if this should be saved to log-file or not (Default value is False)
         :return:
         """
-        self.__log_common(LEVEL.ERROR, data, counter, end, only_console)
-        if exception is not None: self.__log_common(LEVEL.EXCEPTION, ''.join(traceback.format_exception(None, exception, exception.__traceback__)), counter, end, False)
+        self.__log_common__(LEVEL.ERROR, data, counter, end, only_console)
+        if exception is not None: self.__log_common__(LEVEL.EXCEPTION, ''.join(traceback.format_exception(None, exception, exception.__traceback__)), counter, end, False)
 
     def exception(self, exception: Exception) -> None:
         """
@@ -371,7 +375,7 @@ class Logger:
         :param exception: The exception object to be logged
         :return:
         """
-        self.__log_common(LEVEL.EXCEPTION, ''.join(traceback.format_exception(None, exception, exception.__traceback__)), None, "\n", False)
+        self.__log_common__(LEVEL.EXCEPTION, ''.join(traceback.format_exception(None, exception, exception.__traceback__)), None, "\n", False)
 
     def copy(self, **kwargs) -> 'Logger':
         """Creates a copy of the current Logger with the provided changes."""
